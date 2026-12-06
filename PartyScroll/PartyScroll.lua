@@ -148,8 +148,6 @@ local function readRaid()
     return list
 end
 
--- A target in the group moves the position to it. Any other target keeps the raid group last
--- scrolled to (yours, until you scroll to another) and forgets the slot.
 local active = false
 
 -- A colour each for the arrow (`color`) and the outline (`outlineColor`): the saved one, else
@@ -169,94 +167,146 @@ local function applyColor()
     end
 end
 
--- The arrow: a plain frame (not protected, so it can move in combat) placed against the left
--- edge of whichever group frame shows the current target.
-local arrow = CreateFrame("Frame", nil, UIParent)
-arrow:SetFrameStrata("HIGH")
-arrow:Hide()
--- The game's own gamepad navigation cursor (SmartNavigationPointerTemplate), swaying as it does
--- there; two drawn lines where that art is missing.
+-- The marks: an arrow against the left edge of a frame and an outline around it. Plain frames
+-- (not protected, so they can move in combat). One set follows the group frame that shows the
+-- current target; a second set sits on the sample frame in the options panel.
+-- The arrow is the game's own gamepad navigation cursor (SmartNavigationPointerTemplate), swaying
+-- as it does there; two drawn lines where that art is missing. The outline is a solid border and
+-- a glow of fading rings, each ring's top and bottom strips running the full width so the
+-- corners are filled (no art file).
 local ARROW_ATLAS = "gamepad-largecursor-white"
 local arrowInfo = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ARROW_ATLAS)
 local arrowAspect = arrowInfo and arrowInfo.height > 0 and arrowInfo.width / arrowInfo.height
-local arrowLines = {}
-if arrowAspect then
-    local art = arrow:CreateTexture(nil, "OVERLAY")
-    art:SetAtlas(ARROW_ATLAS)
-    art:SetAllPoints()
-    tinted.color[#tinted.color + 1] = function(r, g, b) art:SetVertexColor(r, g, b) end
-    local sway = art:CreateAnimationGroup()
-    sway:SetLooping("REPEAT")
-    for order, offset in ipairs({ 4, -4 }) do
-        local move = sway:CreateAnimation("Translation")
-        move:SetOffset(offset, 0)
-        move:SetDuration(1)
-        move:SetOrder(order)
-        move:SetSmoothing("IN_OUT")
-    end
-    sway:Play()
-else
-    for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
-        for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT" }) do
-            local line = arrow:CreateLine(nil, "OVERLAY", nil, spec[5])
-            line:SetColorTexture(spec[1], spec[2], spec[3], 1)
-            line.corner, line.weight = corner, spec[4]
-            if spec[5] == 2 then
-                tinted.color[#tinted.color + 1] = function(r, g, b) line:SetColorTexture(r, g, b, 1) end
+local BORDER, GLOW_RINGS = 2, 10
+
+local function createMarks(parent, strata, level)
+    local marks = { lines = {} }
+
+    local arrow = CreateFrame("Frame", nil, parent)
+    if strata then arrow:SetFrameStrata(strata) end
+    if level then arrow:SetFrameLevel(level) end
+    arrow:Hide()
+    marks.arrow = arrow
+    if arrowAspect then
+        local art = arrow:CreateTexture(nil, "OVERLAY")
+        art:SetAtlas(ARROW_ATLAS)
+        art:SetAllPoints()
+        tinted.color[#tinted.color + 1] = function(r, g, b) art:SetVertexColor(r, g, b) end
+        local sway = art:CreateAnimationGroup()
+        sway:SetLooping("REPEAT")
+        for order, offset in ipairs({ 4, -4 }) do
+            local move = sway:CreateAnimation("Translation")
+            move:SetOffset(offset, 0)
+            move:SetDuration(1)
+            move:SetOrder(order)
+            move:SetSmoothing("IN_OUT")
+        end
+        marks.sway = sway
+    else
+        for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
+            for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT" }) do
+                local line = arrow:CreateLine(nil, "OVERLAY", nil, spec[5])
+                line:SetColorTexture(spec[1], spec[2], spec[3], 1)
+                line.corner, line.weight = corner, spec[4]
+                if spec[5] == 2 then
+                    tinted.color[#tinted.color + 1] = function(r, g, b) line:SetColorTexture(r, g, b, 1) end
+                end
+                marks.lines[#marks.lines + 1] = line
             end
-            arrowLines[#arrowLines + 1] = line
         end
     end
-end
 
--- The outline: also unprotected, laid over the same frame. A solid border, and a glow of
--- fading rings around it (no art file).
-local outline = CreateFrame("Frame", nil, UIParent)
-outline:SetFrameStrata("HIGH")
-outline:Hide()
+    local outline = CreateFrame("Frame", nil, parent)
+    if strata then outline:SetFrameStrata(strata) end
+    if level then outline:SetFrameLevel(level) end
+    outline:Hide()
+    marks.outline = outline
 
-local outlineSolid = CreateFrame("Frame", nil, outline)
-outlineSolid:SetAllPoints()
-outlineSolid:SetFrameLevel(outline:GetFrameLevel() + 2)
-local BORDER = 2
-for _, spec in ipairs({
-    { "BOTTOMLEFT", "TOPLEFT", -BORDER, 0, "TOPRIGHT", "TOPRIGHT", BORDER, BORDER },
-    { "TOPLEFT", "BOTTOMLEFT", -BORDER, 0, "BOTTOMRIGHT", "BOTTOMRIGHT", BORDER, -BORDER },
-    { "TOPRIGHT", "TOPLEFT", 0, 0, "BOTTOMLEFT", "BOTTOMLEFT", -BORDER, 0 },
-    { "TOPLEFT", "TOPRIGHT", 0, 0, "BOTTOMRIGHT", "BOTTOMRIGHT", BORDER, 0 },
-}) do
-    local tex = outlineSolid:CreateTexture(nil, "OVERLAY")
-    tex:SetPoint(spec[1], outlineSolid, spec[2], spec[3], spec[4])
-    tex:SetPoint(spec[5], outlineSolid, spec[6], spec[7], spec[8])
-    tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, 1) end
-end
+    local glow = CreateFrame("Frame", nil, outline)
+    glow:SetAllPoints()
+    marks.glow = glow
+    local solid = CreateFrame("Frame", nil, outline)
+    solid:SetAllPoints()
+    solid:SetFrameLevel(glow:GetFrameLevel() + 1)
 
-local outlineGlow = CreateFrame("Frame", nil, outline)
-outlineGlow:SetAllPoints()
--- Rings one unit thick, each fainter than the one inside it. A ring's top and bottom strips run
--- the full width, so the corners are filled.
-local GLOW_RINGS = 10
-for ring = 1, GLOW_RINGS do
-    local alpha = 0.85 * (1 - (ring - 1) / GLOW_RINGS) ^ 2
-    local inner, outer = ring - 1, ring
-    local function strip(point, relPoint, x, y, point2, relPoint2, x2, y2)
-        local tex = outlineGlow:CreateTexture(nil, "OVERLAY")
-        tex:SetBlendMode("ADD")
-        tex:SetPoint(point, outlineGlow, relPoint, x, y)
-        tex:SetPoint(point2, outlineGlow, relPoint2, x2, y2)
+    local function strip(owner, alpha, blend, point, relPoint, x, y, point2, relPoint2, x2, y2)
+        local tex = owner:CreateTexture(nil, "OVERLAY")
+        if blend then tex:SetBlendMode(blend) end
+        tex:SetPoint(point, owner, relPoint, x, y)
+        tex:SetPoint(point2, owner, relPoint2, x2, y2)
         tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, alpha) end
     end
-    strip("BOTTOMLEFT", "TOPLEFT", -outer, inner, "TOPRIGHT", "TOPRIGHT", outer, outer)
-    strip("TOPLEFT", "BOTTOMLEFT", -outer, -inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -outer)
-    strip("TOPRIGHT", "TOPLEFT", -inner, inner, "BOTTOMLEFT", "BOTTOMLEFT", -outer, -inner)
-    strip("TOPLEFT", "TOPRIGHT", inner, inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -inner)
+    local function ring(owner, alpha, blend, inner, outer)
+        strip(owner, alpha, blend, "BOTTOMLEFT", "TOPLEFT", -outer, inner, "TOPRIGHT", "TOPRIGHT", outer, outer)
+        strip(owner, alpha, blend, "TOPLEFT", "BOTTOMLEFT", -outer, -inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -outer)
+        strip(owner, alpha, blend, "TOPRIGHT", "TOPLEFT", -inner, inner, "BOTTOMLEFT", "BOTTOMLEFT", -outer, -inner)
+        strip(owner, alpha, blend, "TOPLEFT", "TOPRIGHT", inner, inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -inner)
+    end
+    ring(solid, 1, nil, 0, BORDER)
+    for i = 1, GLOW_RINGS do
+        ring(glow, 0.85 * (1 - (i - 1) / GLOW_RINGS) ^ 2, "ADD", i - 1, i)
+    end
+
+    local pulse = glow:CreateAnimationGroup()
+    pulse:SetLooping("BOUNCE")
+    local fade = pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0.25)
+    fade:SetDuration(0.6)
+    marks.pulse = pulse
+    return marks
 end
-local pulse = outlineGlow:CreateAnimationGroup()
-pulse:SetLooping("BOUNCE")
-local fade = pulse:CreateAnimation("Alpha")
-fade:SetFromAlpha(1)
-fade:SetToAlpha(0.25)
-fade:SetDuration(0.6)
+
+-- Puts a set of marks on a frame as the settings say; no frame hides them.
+local function placeMarks(marks, frame, scale)
+    local db = PartyScrollDB
+    local arrow, outline, pulse = marks.arrow, marks.outline, marks.pulse
+
+    if frame and db.arrow then
+        local height = math.min(frame:GetHeight(), 40)
+        local width = height * (arrowAspect or 0.5)
+        local pad = arrowAspect and 0 or height * 0.18
+        arrow:SetScale(scale)
+        arrow:SetSize(width, height)
+        for _, line in ipairs(marks.lines) do
+            line:SetThickness(height * line.weight)
+            line:SetStartPoint(line.corner, arrow, pad, line.corner == "TOPLEFT" and -pad or pad)
+            line:SetEndPoint("RIGHT", arrow, -pad, 0)
+        end
+        arrow:ClearAllPoints()
+        -- Outside the frame's left edge; inside it when the frame sits against the screen edge.
+        if (frame:GetLeft() or 0) < width then
+            arrow:SetPoint("LEFT", frame, "LEFT", 0, 0)
+        else
+            arrow:SetPoint("RIGHT", frame, "LEFT", pad, 0)
+        end
+        arrow:Show()
+        if marks.sway and not marks.sway:IsPlaying() then marks.sway:Play() end
+    else
+        arrow:Hide()
+    end
+
+    if frame and db.outline then
+        outline:SetScale(scale)
+        outline:ClearAllPoints()
+        outline:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        outline:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        marks.glow:SetShown(db.outlineStyle ~= "solid")
+        outline:Show()
+        if db.outlineStyle == "pulse" then
+            if not pulse:IsPlaying() then pulse:Play() end
+        else
+            pulse:Stop()
+            marks.glow:SetAlpha(1)
+        end
+    else
+        pulse:Stop()
+        outline:Hide()
+    end
+end
+
+local targetMarks = createMarks(UIParent, "HIGH")
+local preview
 
 local function showsTarget(frame)
     return frame and frame.unit and frame:IsVisible() and UnitIsUnit(frame.unit, "target")
@@ -290,51 +340,14 @@ end
 
 local function updateArrow()
     local db = PartyScrollDB
-    local frame = db and active and (db.arrow or db.outline) and targetFrame()
-    local scale = frame and frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-
-    if frame and db.arrow then
-        local height = math.min(frame:GetHeight(), 40)
-        local width = height * (arrowAspect or 0.5)
-        local pad = arrowAspect and 0 or height * 0.18
-        arrow:SetScale(scale)
-        arrow:SetSize(width, height)
-        for _, line in ipairs(arrowLines) do
-            line:SetThickness(height * line.weight)
-            line:SetStartPoint(line.corner, arrow, pad, line.corner == "TOPLEFT" and -pad or pad)
-            line:SetEndPoint("RIGHT", arrow, -pad, 0)
-        end
-        arrow:ClearAllPoints()
-        -- Outside the frame's left edge; inside it when the frame sits against the screen edge.
-        if (frame:GetLeft() or 0) < width then
-            arrow:SetPoint("LEFT", frame, "LEFT", 0, 0)
-        else
-            arrow:SetPoint("RIGHT", frame, "LEFT", pad, 0)
-        end
-        arrow:Show()
-    else
-        arrow:Hide()
-    end
-
-    if frame and db.outline then
-        outline:SetScale(scale)
-        outline:ClearAllPoints()
-        outline:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-        outline:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-        outlineGlow:SetShown(db.outlineStyle ~= "solid")
-        if db.outlineStyle == "pulse" then
-            if not pulse:IsPlaying() then pulse:Play() end
-        else
-            pulse:Stop()
-            outlineGlow:SetAlpha(1)
-        end
-        outline:Show()
-    else
-        pulse:Stop()
-        outline:Hide()
-    end
+    if not db then return end
+    local frame = active and (db.arrow or db.outline) and targetFrame() or nil
+    placeMarks(targetMarks, frame, frame and frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    if preview then placeMarks(preview.marks, preview.frame, 1) end
 end
 
+-- A target in the group moves the position to it. Any other target keeps the raid group last
+-- scrolled to (yours, until you scroll to another) and forgets the slot.
 local function syncPosition()
     if InCombatLockdown() then return end
     local own = 1
@@ -533,8 +546,8 @@ local function buildPanel()
     bgCheck = checkbox(intro, "Turn off in battlegrounds", "nobg", true)
     bgCheck:ClearAllPoints()
     bgCheck:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", -4, -8)
-    arrowCheck = checkbox(bgCheck, "Show an arrow beside the frame of the group member you have targeted", "arrow", true)
-    outlineCheck = checkbox(arrowCheck, "Enhanced selection outline: a yellow border around that frame", "outline", true)
+    arrowCheck = checkbox(bgCheck, "Show an arrow beside the targeted member's frame", "arrow", true)
+    outlineCheck = checkbox(arrowCheck, "Enhanced selection outline around that frame", "outline", true)
     local previous
     for _, style in ipairs(STYLE_ORDER) do
         local radio = CreateFrame("CheckButton", nil, panel, "UIRadioButtonTemplate")
@@ -617,7 +630,24 @@ local function buildPanel()
     note:SetPoint("LEFT", memberHeader, "LEFT", 0, 0)
     note:SetWidth(560)
 
-    panel:SetScript("OnShow", updatePanel)
+    -- A sample group frame wearing the marks as currently set.
+    local sample = CreateFrame("Frame", nil, panel)
+    sample:SetSize(120, 44)
+    sample:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 420, -30)
+    local back = sample:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints()
+    back:SetColorTexture(0.05, 0.32, 0.36, 1)
+    local name = label(sample, "GameFontHighlightSmall", "Party member")
+    name:SetPoint("CENTER")
+    local caption = label(panel, "GameFontDisableSmall", "Preview")
+    caption:SetPoint("BOTTOM", sample, "TOP", 0, 14)
+    preview = { frame = sample, marks = createMarks(panel, nil, sample:GetFrameLevel() + 5) }
+    applyColor()
+
+    panel:SetScript("OnShow", function()
+        updatePanel()
+        updateArrow()
+    end)
 
     if Settings and Settings.RegisterCanvasLayoutCategory then
         category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
