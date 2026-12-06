@@ -9,6 +9,8 @@ local MOD_LABELS = {
     alt = "Alt + mouse wheel",
 }
 local MAX_GROUPS, GROUP_SIZE = 8, 5
+local STYLE_ORDER = { "solid", "glow", "pulse" }
+local STYLE_LABELS = { solid = "Solid line", glow = "Soft glow", pulse = "Pulsing glow" }
 
 local button = CreateFrame("Button", "PartyScrollButton", UIParent, "SecureActionButtonTemplate,SecureHandlerBaseTemplate")
 button:RegisterForClicks("AnyDown", "AnyUp")
@@ -165,6 +167,53 @@ for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
     end
 end
 
+-- The outline: also unprotected, laid over the same frame. A solid border, and a glow made of
+-- four gradients fading outward (no art file).
+local outline = CreateFrame("Frame", nil, UIParent)
+outline:SetFrameStrata("HIGH")
+outline:Hide()
+
+local function edges(parent, thickness, corners, paint)
+    local specs = {
+        { "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT", "VERTICAL", true },
+        { "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT", "VERTICAL", false },
+        { "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT", "HORIZONTAL", false },
+        { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "HORIZONTAL", true },
+    }
+    for i, spec in ipairs(specs) do
+        local tex = parent:CreateTexture(nil, "OVERLAY")
+        local grow = (corners and i <= 2) and thickness or 0
+        tex:SetPoint(spec[1], parent, spec[2], -grow, 0)
+        tex:SetPoint(spec[3], parent, spec[4], grow, 0)
+        if spec[5] == "VERTICAL" then tex:SetHeight(thickness) else tex:SetWidth(thickness) end
+        paint(tex, spec[5], spec[6])
+    end
+end
+
+local outlineSolid = CreateFrame("Frame", nil, outline)
+outlineSolid:SetAllPoints()
+outlineSolid:SetFrameLevel(outline:GetFrameLevel() + 2)
+edges(outlineSolid, 2, true, function(tex) tex:SetColorTexture(1, 0.82, 0, 1) end)
+
+local outlineGlow = CreateFrame("Frame", nil, outline)
+outlineGlow:SetAllPoints()
+edges(outlineGlow, 10, false, function(tex, orientation, nearFirst)
+    -- A gradient runs bottom to top, or left to right; the bright end is the one at the frame.
+    local near, far = 0.85, 0
+    local from, to = nearFirst and near or far, nearFirst and far or near
+    tex:SetColorTexture(1, 1, 1, 1)
+    tex:SetBlendMode("ADD")
+    if not (CreateColor and pcall(tex.SetGradient, tex, orientation, CreateColor(1, 0.82, 0, from), CreateColor(1, 0.82, 0, to))) then
+        tex:SetGradientAlpha(orientation, 1, 0.82, 0, from, 1, 0.82, 0, to)
+    end
+end)
+local pulse = outlineGlow:CreateAnimationGroup()
+pulse:SetLooping("BOUNCE")
+local fade = pulse:CreateAnimation("Alpha")
+fade:SetFromAlpha(1)
+fade:SetToAlpha(0.25)
+fade:SetDuration(0.6)
+
 local function showsTarget(frame)
     return frame and frame.unit and frame:IsVisible() and UnitIsUnit(frame.unit, "target")
 end
@@ -196,29 +245,50 @@ local function targetFrame()
 end
 
 local function updateArrow()
-    local frame = PartyScrollDB and PartyScrollDB.arrow and active and targetFrame()
-    if not frame then
-        arrow:Hide()
-        return
-    end
-    local height = math.min(frame:GetHeight(), 40)
-    local width = height * 0.5
-    local pad = height * 0.18
-    arrow:SetScale(frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
-    arrow:SetSize(width, height)
-    for _, line in ipairs(arrowLines) do
-        line:SetThickness(height * line.weight)
-        line:SetStartPoint(line.corner, arrow, pad, line.corner == "TOPLEFT" and -pad or pad)
-        line:SetEndPoint("RIGHT", arrow, -pad, 0)
-    end
-    arrow:ClearAllPoints()
-    -- Outside the frame's left edge; inside it when the frame sits against the screen edge.
-    if (frame:GetLeft() or 0) < width then
-        arrow:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    local db = PartyScrollDB
+    local frame = db and active and (db.arrow or db.outline) and targetFrame()
+    local scale = frame and frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+
+    if frame and db.arrow then
+        local height = math.min(frame:GetHeight(), 40)
+        local width = height * 0.5
+        local pad = height * 0.18
+        arrow:SetScale(scale)
+        arrow:SetSize(width, height)
+        for _, line in ipairs(arrowLines) do
+            line:SetThickness(height * line.weight)
+            line:SetStartPoint(line.corner, arrow, pad, line.corner == "TOPLEFT" and -pad or pad)
+            line:SetEndPoint("RIGHT", arrow, -pad, 0)
+        end
+        arrow:ClearAllPoints()
+        -- Outside the frame's left edge; inside it when the frame sits against the screen edge.
+        if (frame:GetLeft() or 0) < width then
+            arrow:SetPoint("LEFT", frame, "LEFT", 0, 0)
+        else
+            arrow:SetPoint("RIGHT", frame, "LEFT", pad, 0)
+        end
+        arrow:Show()
     else
-        arrow:SetPoint("RIGHT", frame, "LEFT", pad, 0)
+        arrow:Hide()
     end
-    arrow:Show()
+
+    if frame and db.outline then
+        outline:SetScale(scale)
+        outline:ClearAllPoints()
+        outline:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        outline:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        outlineGlow:SetShown(db.outlineStyle ~= "solid")
+        if db.outlineStyle == "pulse" then
+            if not pulse:IsPlaying() then pulse:Play() end
+        else
+            pulse:Stop()
+            outlineGlow:SetAlpha(1)
+        end
+        outline:Show()
+    else
+        pulse:Stop()
+        outline:Hide()
+    end
 end
 
 local function syncPosition()
@@ -316,7 +386,8 @@ panel.name = "Party Scroll"
 panel:Hide()
 local category
 local memberRadios, groupRadios = {}, {}
-local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck, arrowCheck
+local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck, arrowCheck, outlineCheck
+local styleRadios = {}
 
 local function updateRadios(radios, chosen, taken)
     for mod, radio in pairs(radios) do
@@ -336,6 +407,8 @@ local function updatePanel()
     if groupReverseCheck then groupReverseCheck:SetChecked(PartyScrollDB.greverse) end
     if bgCheck then bgCheck:SetChecked(PartyScrollDB.nobg) end
     if arrowCheck then arrowCheck:SetChecked(PartyScrollDB.arrow) end
+    if outlineCheck then outlineCheck:SetChecked(PartyScrollDB.outline) end
+    updateRadios(styleRadios, PartyScrollDB.outlineStyle)
 end
 
 -- The two scrolls never share a wheel: a choice the other one holds is refused.
@@ -417,7 +490,28 @@ local function buildPanel()
     bgCheck:ClearAllPoints()
     bgCheck:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", -4, -8)
     arrowCheck = checkbox(bgCheck, "Show an arrow beside the frame of the group member you have targeted", "arrow", true)
-    memberHeader:SetPoint("TOPLEFT", arrowCheck, "BOTTOMLEFT", 4, -10)
+    outlineCheck = checkbox(arrowCheck, "Enhanced selection outline: a yellow border around that frame", "outline", true)
+    local previous
+    for _, style in ipairs(STYLE_ORDER) do
+        local radio = CreateFrame("CheckButton", nil, panel, "UIRadioButtonTemplate")
+        if previous then
+            radio:SetPoint("LEFT", previous.label, "RIGHT", 18, 0)
+        else
+            radio:SetPoint("TOPLEFT", outlineCheck, "BOTTOMLEFT", 30, 2)
+        end
+        radio.label = label(panel, "GameFontHighlight", STYLE_LABELS[style])
+        radio.label:SetPoint("LEFT", radio, "RIGHT", 6, 0)
+        radio:SetHitRectInsets(0, -radio.label:GetStringWidth() - 6, 0, 0)
+        radio:SetScript("OnClick", function()
+            PartyScrollDB.outlineStyle = style
+            updateArrow()
+            updatePanel()
+        end)
+        styleRadios[style] = radio
+        previous = radio
+    end
+    memberHeader:SetPoint("TOP", styleRadios.solid, "BOTTOM", 0, -14)
+    memberHeader:SetPoint("LEFT", intro, "LEFT", 0, 0)
     local last = radioColumn(memberHeader, MOD_ORDER, memberRadios, setMod)
     wrapCheck = checkbox(last, "Wrap around at the ends", "wrap")
 
@@ -457,6 +551,8 @@ local function loadSettings()
     db.greverse = db.greverse and true or false
     db.nobg = db.nobg and true or false
     if db.arrow == nil then db.arrow = true end
+    db.outline = db.outline and true or false
+    if not STYLE_LABELS[db.outlineStyle] then db.outlineStyle = "glow" end
 end
 
 local events = CreateFrame("Frame")
@@ -497,6 +593,7 @@ local function status()
     return "members: " .. strlower(MOD_LABELS[db.mod]) .. ", wrap " .. onOff(db.wrap) .. ", reverse " .. onOff(db.reverse)
         .. "; raid groups: " .. strlower(MOD_LABELS[db.gmod]) .. ", wrap " .. onOff(db.gwrap) .. ", reverse " .. onOff(db.greverse)
         .. "; battlegrounds " .. onOff(not db.nobg) .. "; arrow " .. onOff(db.arrow)
+        .. "; outline " .. onOff(db.outline) .. " (" .. strlower(STYLE_LABELS[db.outlineStyle]) .. ")"
 end
 
 local function flagFrom(arg, current)
@@ -522,6 +619,11 @@ SlashCmdList.PARTYSCROLL = function(text)
         setFlag("reverse", flagFrom(arg, PartyScrollDB.reverse))
     elseif cmd == "groupreverse" then
         setFlag("greverse", flagFrom(arg, PartyScrollDB.greverse))
+    elseif cmd == "outline" and STYLE_LABELS[arg] then
+        PartyScrollDB.outlineStyle = arg
+        setFlag("outline", true)
+    elseif cmd == "outline" then
+        setFlag("outline", flagFrom(arg, PartyScrollDB.outline))
     elseif cmd == "arrow" then
         setFlag("arrow", flagFrom(arg, PartyScrollDB.arrow))
     elseif cmd == "bg" then
@@ -531,7 +633,7 @@ SlashCmdList.PARTYSCROLL = function(text)
         return
     else
         say(status())
-        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off")
+        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off | outline on | outline off | outline solid | outline glow | outline pulse")
         return
     end
     if not ok then
