@@ -157,13 +157,36 @@ local active = false
 local arrow = CreateFrame("Frame", nil, UIParent)
 arrow:SetFrameStrata("HIGH")
 arrow:Hide()
+-- The game's own gamepad navigation cursor (SmartNavigationPointerTemplate), swaying as it does
+-- there; two drawn lines where that art is missing.
+local ARROW_ATLAS = "gamepad-largecursor-white"
+local arrowInfo = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ARROW_ATLAS)
+local arrowAspect = arrowInfo and arrowInfo.height > 0 and arrowInfo.width / arrowInfo.height
 local arrowLines = {}
-for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
-    for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT" }) do
-        local line = arrow:CreateLine(nil, "OVERLAY", nil, spec[5])
-        line:SetColorTexture(spec[1], spec[2], spec[3], 1)
-        line.corner, line.weight = corner, spec[4]
-        arrowLines[#arrowLines + 1] = line
+if arrowAspect then
+    local art = arrow:CreateTexture(nil, "OVERLAY")
+    art:SetAtlas(ARROW_ATLAS)
+    art:SetAllPoints()
+    local color = GAMEPAD_SMARTNAV_CURSOR_COLOR
+    if color and color.GetRGB then art:SetVertexColor(color:GetRGB()) else art:SetVertexColor(1, 0.82, 0) end
+    local sway = art:CreateAnimationGroup()
+    sway:SetLooping("REPEAT")
+    for order, offset in ipairs({ 4, -4 }) do
+        local move = sway:CreateAnimation("Translation")
+        move:SetOffset(offset, 0)
+        move:SetDuration(1)
+        move:SetOrder(order)
+        move:SetSmoothing("IN_OUT")
+    end
+    sway:Play()
+else
+    for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
+        for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT" }) do
+            local line = arrow:CreateLine(nil, "OVERLAY", nil, spec[5])
+            line:SetColorTexture(spec[1], spec[2], spec[3], 1)
+            line.corner, line.weight = corner, spec[4]
+            arrowLines[#arrowLines + 1] = line
+        end
     end
 end
 
@@ -251,8 +274,8 @@ local function updateArrow()
 
     if frame and db.arrow then
         local height = math.min(frame:GetHeight(), 40)
-        local width = height * 0.5
-        local pad = height * 0.18
+        local width = height * (arrowAspect or 0.5)
+        local pad = arrowAspect and 0 or height * 0.18
         arrow:SetScale(scale)
         arrow:SetSize(width, height)
         for _, line in ipairs(arrowLines) do
