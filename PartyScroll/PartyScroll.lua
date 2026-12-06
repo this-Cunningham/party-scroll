@@ -148,6 +148,79 @@ end
 
 -- A target in the group moves the position to it. Any other target keeps the raid group last
 -- scrolled to (yours, until you scroll to another) and forgets the slot.
+local active = false
+
+-- The arrow: a plain frame (not protected, so it can move in combat) placed against the left
+-- edge of whichever group frame shows the current target.
+local arrow = CreateFrame("Frame", nil, UIParent)
+arrow:SetFrameStrata("HIGH")
+arrow:Hide()
+local arrowLines = {}
+for _, spec in ipairs({ { 0, 0, 0, 0.30, 1 }, { 1, 0.82, 0, 0.16, 2 } }) do
+    for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT" }) do
+        local line = arrow:CreateLine(nil, "OVERLAY", nil, spec[5])
+        line:SetColorTexture(spec[1], spec[2], spec[3], 1)
+        line.corner, line.weight = corner, spec[4]
+        arrowLines[#arrowLines + 1] = line
+    end
+end
+
+local function showsTarget(frame)
+    return frame and frame.unit and frame:IsVisible() and UnitIsUnit(frame.unit, "target")
+end
+
+local function targetFrame()
+    if not UnitExists("target") then return end
+    local party = CompactPartyFrame
+    if party and party.memberUnitFrames then
+        for _, frame in ipairs(party.memberUnitFrames) do
+            if showsTarget(frame) then return frame end
+        end
+    end
+    for g = 1, MAX_GROUPS do
+        for i = 1, GROUP_SIZE do
+            local frame = _G["CompactRaidGroup" .. g .. "Member" .. i]
+            if showsTarget(frame) then return frame end
+        end
+    end
+    for i = 1, MAX_GROUPS * GROUP_SIZE do
+        local frame = _G["CompactRaidFrame" .. i]
+        if showsTarget(frame) then return frame end
+    end
+    if PartyFrame then
+        for i = 1, 4 do
+            local frame = PartyFrame["MemberFrame" .. i]
+            if showsTarget(frame) then return frame end
+        end
+    end
+end
+
+local function updateArrow()
+    local frame = PartyScrollDB and PartyScrollDB.arrow and active and targetFrame()
+    if not frame then
+        arrow:Hide()
+        return
+    end
+    local height = math.min(frame:GetHeight(), 40)
+    local width = height * 0.5
+    local pad = height * 0.18
+    arrow:SetScale(frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    arrow:SetSize(width, height)
+    for _, line in ipairs(arrowLines) do
+        line:SetThickness(height * line.weight)
+        line:SetStartPoint(line.corner, arrow, pad, line.corner == "TOPLEFT" and -pad or pad)
+        line:SetEndPoint("RIGHT", arrow, -pad, 0)
+    end
+    arrow:ClearAllPoints()
+    -- Outside the frame's left edge; inside it when the frame sits against the screen edge.
+    if (frame:GetLeft() or 0) < width then
+        arrow:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    else
+        arrow:SetPoint("RIGHT", frame, "LEFT", pad, 0)
+    end
+    arrow:Show()
+end
+
 local function syncPosition()
     if InCombatLockdown() then return end
     local own = 1
@@ -222,6 +295,8 @@ local function refresh()
         SetOverrideBindingClick(button, true, groupPrefix .. "MOUSEWHEELUP", "PartyScrollButton", up)
         SetOverrideBindingClick(button, true, groupPrefix .. "MOUSEWHEELDOWN", "PartyScrollButton", down)
     end
+    active = total > 1
+    updateArrow()
 end
 
 local queued = false
@@ -231,6 +306,7 @@ local function queueRefresh()
     C_Timer.After(0, function()
         queued = false
         refresh()
+        updateArrow()
     end)
 end
 
@@ -240,7 +316,7 @@ panel.name = "Party Scroll"
 panel:Hide()
 local category
 local memberRadios, groupRadios = {}, {}
-local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck
+local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck, arrowCheck
 
 local function updateRadios(radios, chosen, taken)
     for mod, radio in pairs(radios) do
@@ -259,6 +335,7 @@ local function updatePanel()
     if reverseCheck then reverseCheck:SetChecked(PartyScrollDB.reverse) end
     if groupReverseCheck then groupReverseCheck:SetChecked(PartyScrollDB.greverse) end
     if bgCheck then bgCheck:SetChecked(PartyScrollDB.nobg) end
+    if arrowCheck then arrowCheck:SetChecked(PartyScrollDB.arrow) end
 end
 
 -- The two scrolls never share a wheel: a choice the other one holds is refused.
@@ -281,6 +358,7 @@ end
 local function setFlag(key, on)
     PartyScrollDB[key] = on and true or false
     refresh()
+    updateArrow()
     updatePanel()
 end
 
@@ -338,21 +416,23 @@ local function buildPanel()
     bgCheck = checkbox(intro, "Turn off in battlegrounds", "nobg", true)
     bgCheck:ClearAllPoints()
     bgCheck:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", -4, -8)
-    memberHeader:SetPoint("TOPLEFT", bgCheck, "BOTTOMLEFT", 4, -8)
+    arrowCheck = checkbox(bgCheck, "Show an arrow beside the frame of the group member you have targeted", "arrow", true)
+    memberHeader:SetPoint("TOPLEFT", arrowCheck, "BOTTOMLEFT", 4, -10)
     local last = radioColumn(memberHeader, MOD_ORDER, memberRadios, setMod)
-    wrapCheck = checkbox(last, "Wrap around: past the last member goes to the first", "wrap")
+    wrapCheck = checkbox(last, "Wrap around at the ends", "wrap")
 
     local groupHeader = label(panel, "GameFontNormal", "In a raid, scroll between raid groups with")
-    reverseCheck = checkbox(wrapCheck, "Reverse direction: wheel up goes to the next member", "reverse", true)
-    groupHeader:SetPoint("TOPLEFT", reverseCheck, "BOTTOMLEFT", 4, -16)
+    reverseCheck = checkbox(wrapCheck, "Reverse: wheel up goes to the next member", "reverse", true)
+    groupHeader:SetPoint("TOPLEFT", memberHeader, "TOPLEFT", 300, 0)
     last = radioColumn(groupHeader, GROUP_ORDER, groupRadios, setGroupMod)
-    groupWrapCheck = checkbox(last, "Wrap around: past the last raid group goes to the first", "gwrap")
+    groupWrapCheck = checkbox(last, "Wrap around at the ends", "gwrap")
 
     local note = label(panel, "GameFontDisableSmall",
         "In a raid, members are scrolled within one raid group: yours, until you scroll to another. "
         .. "The two scrolls cannot use the same wheel.")
-    groupReverseCheck = checkbox(groupWrapCheck, "Reverse direction: wheel up goes to the next raid group", "greverse", true)
-    note:SetPoint("TOPLEFT", groupReverseCheck, "BOTTOMLEFT", 6, -4)
+    groupReverseCheck = checkbox(groupWrapCheck, "Reverse: wheel up goes to the next group", "greverse", true)
+    note:SetPoint("TOP", groupReverseCheck, "BOTTOM", 0, -8)
+    note:SetPoint("LEFT", memberHeader, "LEFT", 0, 0)
     note:SetWidth(560)
 
     panel:SetScript("OnShow", updatePanel)
@@ -376,6 +456,7 @@ local function loadSettings()
     db.reverse = db.reverse and true or false
     db.greverse = db.greverse and true or false
     db.nobg = db.nobg and true or false
+    if db.arrow == nil then db.arrow = true end
 end
 
 local events = CreateFrame("Frame")
@@ -395,6 +476,7 @@ events:SetScript("OnEvent", function(_, event, name)
         buildPanel()
     elseif event == "PLAYER_TARGET_CHANGED" then
         syncPosition()
+        updateArrow()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then refresh() else syncPosition() end
     else
@@ -414,7 +496,7 @@ local function status()
     local db = PartyScrollDB
     return "members: " .. strlower(MOD_LABELS[db.mod]) .. ", wrap " .. onOff(db.wrap) .. ", reverse " .. onOff(db.reverse)
         .. "; raid groups: " .. strlower(MOD_LABELS[db.gmod]) .. ", wrap " .. onOff(db.gwrap) .. ", reverse " .. onOff(db.greverse)
-        .. "; battlegrounds " .. onOff(not db.nobg)
+        .. "; battlegrounds " .. onOff(not db.nobg) .. "; arrow " .. onOff(db.arrow)
 end
 
 local function flagFrom(arg, current)
@@ -440,6 +522,8 @@ SlashCmdList.PARTYSCROLL = function(text)
         setFlag("reverse", flagFrom(arg, PartyScrollDB.reverse))
     elseif cmd == "groupreverse" then
         setFlag("greverse", flagFrom(arg, PartyScrollDB.greverse))
+    elseif cmd == "arrow" then
+        setFlag("arrow", flagFrom(arg, PartyScrollDB.arrow))
     elseif cmd == "bg" then
         setFlag("nobg", not flagFrom(arg, not PartyScrollDB.nobg))
     elseif cmd == "" and category and not InCombatLockdown() then
@@ -447,7 +531,7 @@ SlashCmdList.PARTYSCROLL = function(text)
         return
     else
         say(status())
-        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off")
+        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off")
         return
     end
     if not ok then

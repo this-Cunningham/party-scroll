@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Party Scroll
 ## Notes: Scroll the mouse wheel to cycle your target through your party, and between raid groups. /partyscroll
-## Version: 0.4.0
+## Version: 0.5.0
 ## Author: Slip
 ## SavedVariables: PartyScrollDB
 
