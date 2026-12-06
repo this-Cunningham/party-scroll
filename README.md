@@ -19,6 +19,7 @@ Options > AddOns > Party Scroll, or `/partyscroll`.
 - **Turn off in battlegrounds**: on, the wheel is left alone while you are inside a battleground.
 - **Show an arrow**: on (the default), a yellow arrow sits at the left edge of the party or raid frame of the group member you have targeted, however you targeted them.
 - **Enhanced selection outline**: on, a yellow border is drawn around that same frame. Three styles: solid line, soft glow, pulsing glow.
+- **Arrow and outline colour**: click the swatch to pick one; "Game default" goes back to the game's own cursor colour.
 - **Scroll through group members with**: the mouse wheel alone, or with Shift, Ctrl or Alt held.
 - **In a raid, scroll between raid groups with**: off, or one of the same four. The two cannot use the same wheel; the one already taken is greyed out.
 - **Wrap around**, one for each: on, scrolling past the last goes to the first, and the other way. Off, scrolling stops at the ends.
@@ -27,7 +28,7 @@ Options > AddOns > Party Scroll, or `/partyscroll`.
 
 While you are in a group, a wheel chosen here stops doing what it did before (camera zoom, an action you bound to it); it comes back when you leave. Nothing in your key bindings is changed.
 
-The same from chat: `/partyscroll plain`, `shift`, `ctrl`, `alt`, `wrap on`, `wrap off`, `group off`, `group shift` (or `ctrl`, `alt`, `plain`), `groupwrap on`, `groupwrap off`, `reverse on`, `reverse off`, `groupreverse on`, `groupreverse off`, `bg on`, `bg off` (off turns it off in battlegrounds), `arrow on`, `arrow off`, `outline on`, `outline off`, `outline solid` (or `glow`, `pulse`). Choices are saved.
+The same from chat: `/partyscroll plain`, `shift`, `ctrl`, `alt`, `wrap on`, `wrap off`, `group off`, `group shift` (or `ctrl`, `alt`, `plain`), `groupwrap on`, `groupwrap off`, `reverse on`, `reverse off`, `groupreverse on`, `groupreverse off`, `bg on`, `bg off` (off turns it off in battlegrounds), `arrow on`, `arrow off`, `outline on`, `outline off`, `outline solid` (or `glow`, `pulse`), `color ffd100` (any RRGGBB), `color reset`. Choices are saved.
 
 ## Limits
 
