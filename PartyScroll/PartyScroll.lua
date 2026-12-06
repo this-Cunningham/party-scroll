@@ -152,18 +152,21 @@ end
 -- scrolled to (yours, until you scroll to another) and forgets the slot.
 local active = false
 
--- One colour for the arrow and the outline: the saved one, else the game's gamepad cursor colour.
-local tinted = {}
-local function markColor()
-    local color = PartyScrollDB and PartyScrollDB.color
+-- A colour each for the arrow (`color`) and the outline (`outlineColor`): the saved one, else
+-- the game's gamepad cursor colour.
+local tinted = { color = {}, outlineColor = {} }
+local function markColor(key)
+    local color = PartyScrollDB and PartyScrollDB[key]
     if color then return color.r, color.g, color.b end
     local game = GAMEPAD_SMARTNAV_CURSOR_COLOR
     if game and game.GetRGB then return game:GetRGB() end
     return 1, 0.82, 0
 end
 local function applyColor()
-    local r, g, b = markColor()
-    for _, paint in ipairs(tinted) do paint(r, g, b) end
+    for key, list in pairs(tinted) do
+        local r, g, b = markColor(key)
+        for _, paint in ipairs(list) do paint(r, g, b) end
+    end
 end
 
 -- The arrow: a plain frame (not protected, so it can move in combat) placed against the left
@@ -181,7 +184,7 @@ if arrowAspect then
     local art = arrow:CreateTexture(nil, "OVERLAY")
     art:SetAtlas(ARROW_ATLAS)
     art:SetAllPoints()
-    tinted[#tinted + 1] = function(r, g, b) art:SetVertexColor(r, g, b) end
+    tinted.color[#tinted.color + 1] = function(r, g, b) art:SetVertexColor(r, g, b) end
     local sway = art:CreateAnimationGroup()
     sway:SetLooping("REPEAT")
     for order, offset in ipairs({ 4, -4 }) do
@@ -199,7 +202,7 @@ else
             line:SetColorTexture(spec[1], spec[2], spec[3], 1)
             line.corner, line.weight = corner, spec[4]
             if spec[5] == 2 then
-                tinted[#tinted + 1] = function(r, g, b) line:SetColorTexture(r, g, b, 1) end
+                tinted.color[#tinted.color + 1] = function(r, g, b) line:SetColorTexture(r, g, b, 1) end
             end
             arrowLines[#arrowLines + 1] = line
         end
@@ -233,7 +236,7 @@ local outlineSolid = CreateFrame("Frame", nil, outline)
 outlineSolid:SetAllPoints()
 outlineSolid:SetFrameLevel(outline:GetFrameLevel() + 2)
 edges(outlineSolid, 2, true, function(tex)
-    tinted[#tinted + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, 1) end
+    tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, 1) end
 end)
 
 local outlineGlow = CreateFrame("Frame", nil, outline)
@@ -243,7 +246,7 @@ edges(outlineGlow, 10, false, function(tex, orientation, nearFirst)
     local near, far = 0.85, 0
     local from, to = nearFirst and near or far, nearFirst and far or near
     tex:SetBlendMode("ADD")
-    tinted[#tinted + 1] = function(r, g, b)
+    tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b)
         tex:SetColorTexture(1, 1, 1, 1)
         if not (CreateColor and pcall(tex.SetGradient, tex, orientation, CreateColor(r, g, b, from), CreateColor(r, g, b, to))) then
             tex:SetGradientAlpha(orientation, r, g, b, from, r, g, b, to)
@@ -553,43 +556,49 @@ local function buildPanel()
         styleRadios[style] = radio
         previous = radio
     end
-    local colorLabel = label(panel, "GameFontHighlight", "Arrow and outline colour")
+    local function colorRow(text, key)
+        local text = label(panel, "GameFontHighlight", text)
+        local swatch = CreateFrame("Button", nil, panel)
+        swatch:SetSize(18, 18)
+        swatch:SetPoint("LEFT", text, "RIGHT", 8, 0)
+        local edge = swatch:CreateTexture(nil, "BACKGROUND")
+        edge:SetAllPoints()
+        edge:SetColorTexture(1, 1, 1, 1)
+        local fill = swatch:CreateTexture(nil, "ARTWORK")
+        fill:SetPoint("TOPLEFT", 1, -1)
+        fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        tinted[key][#tinted[key] + 1] = function(r, g, b) fill:SetColorTexture(r, g, b, 1) end
+        swatch:SetScript("OnClick", function()
+            local before = PartyScrollDB[key]
+            local r, g, b = markColor(key)
+            ColorPickerFrame:SetupColorPickerAndShow({
+                r = r, g = g, b = b, hasOpacity = false,
+                swatchFunc = function()
+                    local nr, ng, nb = ColorPickerFrame:GetColorRGB()
+                    PartyScrollDB[key] = { r = nr, g = ng, b = nb }
+                    applyColor()
+                end,
+                cancelFunc = function()
+                    PartyScrollDB[key] = before
+                    applyColor()
+                end,
+            })
+        end)
+        local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        reset:SetSize(100, 22)
+        reset:SetText("Game default")
+        reset:SetPoint("LEFT", swatch, "RIGHT", 8, 0)
+        reset:SetScript("OnClick", function()
+            PartyScrollDB[key] = nil
+            applyColor()
+        end)
+        return text, reset
+    end
+    local colorLabel, arrowReset = colorRow("Arrow colour", "color")
     colorLabel:SetPoint("TOP", styleRadios.solid, "BOTTOM", 0, -12)
     colorLabel:SetPoint("LEFT", intro, "LEFT", 4, 0)
-    local swatch = CreateFrame("Button", nil, panel)
-    swatch:SetSize(18, 18)
-    swatch:SetPoint("LEFT", colorLabel, "RIGHT", 8, 0)
-    local edge = swatch:CreateTexture(nil, "BACKGROUND")
-    edge:SetAllPoints()
-    edge:SetColorTexture(1, 1, 1, 1)
-    local fill = swatch:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", 1, -1)
-    fill:SetPoint("BOTTOMRIGHT", -1, 1)
-    tinted[#tinted + 1] = function(r, g, b) fill:SetColorTexture(r, g, b, 1) end
-    swatch:SetScript("OnClick", function()
-        local before = PartyScrollDB.color
-        local r, g, b = markColor()
-        local function set(nr, ng, nb)
-            PartyScrollDB.color = { r = nr, g = ng, b = nb }
-            applyColor()
-        end
-        ColorPickerFrame:SetupColorPickerAndShow({
-            r = r, g = g, b = b, hasOpacity = false,
-            swatchFunc = function() set(ColorPickerFrame:GetColorRGB()) end,
-            cancelFunc = function()
-                PartyScrollDB.color = before
-                applyColor()
-            end,
-        })
-    end)
-    local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    reset:SetSize(110, 22)
-    reset:SetText("Game default")
-    reset:SetPoint("LEFT", swatch, "RIGHT", 10, 0)
-    reset:SetScript("OnClick", function()
-        PartyScrollDB.color = nil
-        applyColor()
-    end)
+    local outlineColorLabel = colorRow("Outline colour", "outlineColor")
+    outlineColorLabel:SetPoint("LEFT", arrowReset, "RIGHT", 24, 0)
     applyColor()
     memberHeader:SetPoint("TOP", colorLabel, "BOTTOM", 0, -18)
     memberHeader:SetPoint("LEFT", intro, "LEFT", 0, 0)
@@ -634,9 +643,11 @@ local function loadSettings()
     if db.arrow == nil then db.arrow = true end
     db.outline = db.outline and true or false
     if not STYLE_LABELS[db.outlineStyle] then db.outlineStyle = "glow" end
-    local color = db.color
-    if type(color) ~= "table" or type(color.r) ~= "number" or type(color.g) ~= "number" or type(color.b) ~= "number" then
-        db.color = nil
+    for _, key in ipairs({ "color", "outlineColor" }) do
+        local color = db[key]
+        if type(color) ~= "table" or type(color.r) ~= "number" or type(color.g) ~= "number" or type(color.b) ~= "number" then
+            db[key] = nil
+        end
     end
     applyColor()
 end
@@ -710,14 +721,15 @@ SlashCmdList.PARTYSCROLL = function(text)
         setFlag("outline", true)
     elseif cmd == "outline" then
         setFlag("outline", flagFrom(arg, PartyScrollDB.outline))
-    elseif cmd == "color" or cmd == "colour" then
+    elseif cmd == "color" or cmd == "colour" or cmd == "outlinecolor" or cmd == "outlinecolour" then
+        local key = cmd:sub(1, 7) == "outline" and "outlineColor" or "color"
         local r, g, b = (arg or ""):match("^#?(%x%x)(%x%x)(%x%x)$")
         if r then
-            PartyScrollDB.color = { r = tonumber(r, 16) / 255, g = tonumber(g, 16) / 255, b = tonumber(b, 16) / 255 }
+            PartyScrollDB[key] = { r = tonumber(r, 16) / 255, g = tonumber(g, 16) / 255, b = tonumber(b, 16) / 255 }
         elseif arg == "reset" then
-            PartyScrollDB.color = nil
+            PartyScrollDB[key] = nil
         else
-            say("/partyscroll color RRGGBB (for example ffd100), or /partyscroll color reset")
+            say("/partyscroll color RRGGBB (for example ffd100) or color reset; outlinecolor the same for the outline")
             return
         end
         applyColor()
@@ -730,7 +742,7 @@ SlashCmdList.PARTYSCROLL = function(text)
         return
     else
         say(status())
-        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off | outline on | outline off | outline solid | outline glow | outline pulse | color RRGGBB | color reset")
+        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off | outline on | outline off | outline solid | outline glow | outline pulse | color RRGGBB | color reset | outlinecolor RRGGBB | outlinecolor reset")
         return
     end
     if not ok then
