@@ -209,50 +209,48 @@ else
     end
 end
 
--- The outline: also unprotected, laid over the same frame. A solid border, and a glow made of
--- four gradients fading outward (no art file).
+-- The outline: also unprotected, laid over the same frame. A solid border, and a glow of
+-- fading rings around it (no art file).
 local outline = CreateFrame("Frame", nil, UIParent)
 outline:SetFrameStrata("HIGH")
 outline:Hide()
 
-local function edges(parent, thickness, corners, paint)
-    local specs = {
-        { "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT", "VERTICAL", true },
-        { "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT", "VERTICAL", false },
-        { "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT", "HORIZONTAL", false },
-        { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "HORIZONTAL", true },
-    }
-    for i, spec in ipairs(specs) do
-        local tex = parent:CreateTexture(nil, "OVERLAY")
-        local grow = (corners and i <= 2) and thickness or 0
-        tex:SetPoint(spec[1], parent, spec[2], -grow, 0)
-        tex:SetPoint(spec[3], parent, spec[4], grow, 0)
-        if spec[5] == "VERTICAL" then tex:SetHeight(thickness) else tex:SetWidth(thickness) end
-        paint(tex, spec[5], spec[6])
-    end
-end
-
 local outlineSolid = CreateFrame("Frame", nil, outline)
 outlineSolid:SetAllPoints()
 outlineSolid:SetFrameLevel(outline:GetFrameLevel() + 2)
-edges(outlineSolid, 2, true, function(tex)
+local BORDER = 2
+for _, spec in ipairs({
+    { "BOTTOMLEFT", "TOPLEFT", -BORDER, 0, "TOPRIGHT", "TOPRIGHT", BORDER, BORDER },
+    { "TOPLEFT", "BOTTOMLEFT", -BORDER, 0, "BOTTOMRIGHT", "BOTTOMRIGHT", BORDER, -BORDER },
+    { "TOPRIGHT", "TOPLEFT", 0, 0, "BOTTOMLEFT", "BOTTOMLEFT", -BORDER, 0 },
+    { "TOPLEFT", "TOPRIGHT", 0, 0, "BOTTOMRIGHT", "BOTTOMRIGHT", BORDER, 0 },
+}) do
+    local tex = outlineSolid:CreateTexture(nil, "OVERLAY")
+    tex:SetPoint(spec[1], outlineSolid, spec[2], spec[3], spec[4])
+    tex:SetPoint(spec[5], outlineSolid, spec[6], spec[7], spec[8])
     tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, 1) end
-end)
+end
 
 local outlineGlow = CreateFrame("Frame", nil, outline)
 outlineGlow:SetAllPoints()
-edges(outlineGlow, 10, false, function(tex, orientation, nearFirst)
-    -- A gradient runs bottom to top, or left to right; the bright end is the one at the frame.
-    local near, far = 0.85, 0
-    local from, to = nearFirst and near or far, nearFirst and far or near
-    tex:SetBlendMode("ADD")
-    tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b)
-        tex:SetColorTexture(1, 1, 1, 1)
-        if not (CreateColor and pcall(tex.SetGradient, tex, orientation, CreateColor(r, g, b, from), CreateColor(r, g, b, to))) then
-            tex:SetGradientAlpha(orientation, r, g, b, from, r, g, b, to)
-        end
+-- Rings one unit thick, each fainter than the one inside it. A ring's top and bottom strips run
+-- the full width, so the corners are filled.
+local GLOW_RINGS = 10
+for ring = 1, GLOW_RINGS do
+    local alpha = 0.85 * (1 - (ring - 1) / GLOW_RINGS) ^ 2
+    local inner, outer = ring - 1, ring
+    local function strip(point, relPoint, x, y, point2, relPoint2, x2, y2)
+        local tex = outlineGlow:CreateTexture(nil, "OVERLAY")
+        tex:SetBlendMode("ADD")
+        tex:SetPoint(point, outlineGlow, relPoint, x, y)
+        tex:SetPoint(point2, outlineGlow, relPoint2, x2, y2)
+        tinted.outlineColor[#tinted.outlineColor + 1] = function(r, g, b) tex:SetColorTexture(r, g, b, alpha) end
     end
-end)
+    strip("BOTTOMLEFT", "TOPLEFT", -outer, inner, "TOPRIGHT", "TOPRIGHT", outer, outer)
+    strip("TOPLEFT", "BOTTOMLEFT", -outer, -inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -outer)
+    strip("TOPRIGHT", "TOPLEFT", -inner, inner, "BOTTOMLEFT", "BOTTOMLEFT", -outer, -inner)
+    strip("TOPLEFT", "TOPRIGHT", inner, inner, "BOTTOMRIGHT", "BOTTOMRIGHT", outer, -inner)
+end
 local pulse = outlineGlow:CreateAnimationGroup()
 pulse:SetLooping("BOUNCE")
 local fade = pulse:CreateAnimation("Alpha")
