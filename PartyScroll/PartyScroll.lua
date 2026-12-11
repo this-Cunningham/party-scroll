@@ -9,6 +9,7 @@ local MOD_LABELS = {
     alt = "Alt + mouse wheel",
 }
 local MAX_GROUPS, GROUP_SIZE = 8, 5
+local SLOTS = 10 -- slots written per group: a raid group fills 5, the main tank list up to 10
 local STYLE_ORDER = { "solid", "glow", "pulse" }
 local STYLE_LABELS = { solid = "Solid line", glow = "Soft glow", pulse = "Pulsing glow" }
 
@@ -346,6 +347,16 @@ local function updateArrow()
     if preview then placeMarks(preview.marks, preview.frame, 1) end
 end
 
+-- Tank focus: the raid members assigned Main Tank, in raid order, as one group.
+local function readTanks()
+    local list = {}
+    for i = 1, GetNumGroupMembers() do
+        local name, _, _, _, _, _, _, _, _, role = GetRaidRosterInfo(i)
+        if name and role == "MAINTANK" and #list < SLOTS then list[#list + 1] = "raid" .. i end
+    end
+    return list
+end
+
 -- A target in the group moves the position to it. Any other target keeps the raid group last
 -- scrolled to (yours, until you scroll to another) and forgets the slot.
 local function syncPosition()
@@ -373,11 +384,15 @@ local function refresh()
         return
     end
     pending = false
+    local tankFocus = false
     local _, instanceType = IsInInstance()
     if PartyScrollDB.nobg and instanceType == "pvp" then
         groups = {}
     elseif IsInRaid() then
-        groups = readRaid()
+        -- With no main tank assigned, tank focus scrolls the raid as usual.
+        local tanks = PartyScrollDB.tanks and readTanks()
+        tankFocus = tanks and #tanks > 0 or false
+        groups = tankFocus and { tanks } or readRaid()
     elseif IsInGroup() then
         groups = { readParty() }
     else
@@ -399,7 +414,7 @@ local function refresh()
         local list = groups[g] or {}
         total = total + #list
         button:SetAttribute("ps-n" .. g, #list)
-        for i = 1, GROUP_SIZE do
+        for i = 1, SLOTS do
             button:SetAttribute("ps-u" .. g .. "-" .. i, list[i])
             if list[i] and UnitIsUnit(list[i], "player") then own = g .. "-" .. i end
         end
@@ -408,7 +423,8 @@ local function refresh()
     syncPosition()
 
     ClearOverrideBindings(button)
-    if total > 1 then
+    active = total > 1 or (tankFocus and total > 0)
+    if active then
         local prefix = MODS[PartyScrollDB.mod]
         local up, down = "up", "down"
         if PartyScrollDB.reverse then up, down = down, up end
@@ -422,7 +438,6 @@ local function refresh()
         SetOverrideBindingClick(button, true, groupPrefix .. "MOUSEWHEELUP", "PartyScrollButton", up)
         SetOverrideBindingClick(button, true, groupPrefix .. "MOUSEWHEELDOWN", "PartyScrollButton", down)
     end
-    active = total > 1
     updateArrow()
 end
 
@@ -443,7 +458,7 @@ panel.name = "Party Scroll"
 panel:Hide()
 local category
 local memberRadios, groupRadios = {}, {}
-local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck, arrowCheck, outlineCheck
+local wrapCheck, groupWrapCheck, reverseCheck, groupReverseCheck, bgCheck, arrowCheck, outlineCheck, tanksCheck
 local styleRadios = {}
 
 local function updateRadios(radios, chosen, taken)
@@ -462,6 +477,7 @@ local function updatePanel()
     if groupWrapCheck then groupWrapCheck:SetChecked(PartyScrollDB.gwrap) end
     if reverseCheck then reverseCheck:SetChecked(PartyScrollDB.reverse) end
     if groupReverseCheck then groupReverseCheck:SetChecked(PartyScrollDB.greverse) end
+    if tanksCheck then tanksCheck:SetChecked(PartyScrollDB.tanks) end
     if bgCheck then bgCheck:SetChecked(PartyScrollDB.nobg) end
     if arrowCheck then arrowCheck:SetChecked(PartyScrollDB.arrow) end
     if outlineCheck then outlineCheck:SetChecked(PartyScrollDB.outline) end
@@ -624,9 +640,11 @@ local function buildPanel()
 
     local note = label(panel, "GameFontDisableSmall",
         "In a raid, members are scrolled within one raid group: yours, until you scroll to another. "
-        .. "The two scrolls cannot use the same wheel.")
+        .. "The two scrolls cannot use the same wheel. Tank focus scrolls only the raid members assigned Main Tank, "
+        .. "and scrolls as usual while none is assigned.")
     groupReverseCheck = checkbox(groupWrapCheck, "Reverse: wheel up goes to the next group", "greverse", true)
-    note:SetPoint("TOP", groupReverseCheck, "BOTTOM", 0, -8)
+    tanksCheck = checkbox(groupReverseCheck, "Tank focus: scroll only the main tanks", "tanks", true)
+    note:SetPoint("TOP", tanksCheck, "BOTTOM", 0, -8)
     note:SetPoint("LEFT", memberHeader, "LEFT", 0, 0)
     note:SetWidth(560)
 
@@ -667,6 +685,7 @@ local function loadSettings()
     if db.gwrap == nil then db.gwrap = true end
     db.reverse = db.reverse and true or false
     db.greverse = db.greverse and true or false
+    db.tanks = db.tanks and true or false
     db.nobg = db.nobg and true or false
     if db.arrow == nil then db.arrow = true end
     db.outline = db.outline and true or false
@@ -717,6 +736,7 @@ local function status()
     local db = PartyScrollDB
     return "members: " .. strlower(MOD_LABELS[db.mod]) .. ", wrap " .. onOff(db.wrap) .. ", reverse " .. onOff(db.reverse)
         .. "; raid groups: " .. strlower(MOD_LABELS[db.gmod]) .. ", wrap " .. onOff(db.gwrap) .. ", reverse " .. onOff(db.greverse)
+        .. ", tank focus " .. onOff(db.tanks)
         .. "; battlegrounds " .. onOff(not db.nobg) .. "; arrow " .. onOff(db.arrow)
         .. "; outline " .. onOff(db.outline) .. " (" .. strlower(STYLE_LABELS[db.outlineStyle]) .. ")"
 end
@@ -763,6 +783,8 @@ SlashCmdList.PARTYSCROLL = function(text)
         applyColor()
     elseif cmd == "arrow" then
         setFlag("arrow", flagFrom(arg, PartyScrollDB.arrow))
+    elseif cmd == "tanks" or cmd == "tank" then
+        setFlag("tanks", flagFrom(arg, PartyScrollDB.tanks))
     elseif cmd == "bg" then
         setFlag("nobg", not flagFrom(arg, not PartyScrollDB.nobg))
     elseif cmd == "" and category and not InCombatLockdown() then
@@ -770,7 +792,7 @@ SlashCmdList.PARTYSCROLL = function(text)
         return
     else
         say(status())
-        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | bg on | bg off | arrow on | arrow off | outline on | outline off | outline solid | outline glow | outline pulse | color RRGGBB | color reset | outlinecolor RRGGBB | outlinecolor reset")
+        say("/partyscroll plain | shift | ctrl | alt | wrap on | wrap off | group off | group shift (ctrl, alt, plain) | groupwrap on | groupwrap off | reverse on | reverse off | groupreverse on | groupreverse off | tanks on | tanks off | bg on | bg off | arrow on | arrow off | outline on | outline off | outline solid | outline glow | outline pulse | color RRGGBB | color reset | outlinecolor RRGGBB | outlinecolor reset")
         return
     end
     if not ok then

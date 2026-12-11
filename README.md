@@ -12,6 +12,10 @@ A WoW Forever addon. Scroll the mouse wheel to cycle your target through your pa
 
 In a raid the wheel scrolls through the members of one raid group: yours, until you move. A second wheel (Shift + mouse wheel by default) moves to the next or previous raid group and targets the member in the same slot there, or the nearest filled slot. Empty raid groups are skipped. Members are in raid order, as the raid group frames show them.
 
+### Tank focus
+
+With **Tank focus** on, in a raid the wheel scrolls only between the raid members assigned Main Tank, in raid order. Scrolling between raid groups is switched off while it applies. If nobody is assigned Main Tank, the raid scrolls as usual. It does nothing in a party.
+
 ## Options
 
 Options > AddOns > Party Scroll, or `/partyscroll`.
@@ -23,13 +27,14 @@ Options > AddOns > Party Scroll, or `/partyscroll`.
 - **Arrow colour** and **Outline colour**: click a swatch to pick one; "Game default" goes back to the game's own cursor colour.
 - **Scroll through group members with**: the mouse wheel alone, or with Shift, Ctrl or Alt held.
 - **In a raid, scroll between raid groups with**: off, or one of the same four. The two cannot use the same wheel; the one already taken is greyed out.
+- **Tank focus**: see above.
 - **Wrap around**, one for each: on, scrolling past the last goes to the first, and the other way. Off, scrolling stops at the ends.
 
 - **Reverse direction**, one for each: on, wheel up goes to the next member (or raid group) and wheel down to the previous one.
 
 While you are in a group, a wheel chosen here stops doing what it did before (camera zoom, an action you bound to it); it comes back when you leave. Nothing in your key bindings is changed.
 
-The same from chat: `/partyscroll plain`, `shift`, `ctrl`, `alt`, `wrap on`, `wrap off`, `group off`, `group shift` (or `ctrl`, `alt`, `plain`), `groupwrap on`, `groupwrap off`, `reverse on`, `reverse off`, `groupreverse on`, `groupreverse off`, `bg on`, `bg off` (off turns it off in battlegrounds), `arrow on`, `arrow off`, `outline on`, `outline off`, `outline solid` (or `glow`, `pulse`), `color ffd100` (any RRGGBB), `color reset`, `outlinecolor ffd100`, `outlinecolor reset`. Choices are saved.
+The same from chat: `/partyscroll plain`, `shift`, `ctrl`, `alt`, `wrap on`, `wrap off`, `group off`, `group shift` (or `ctrl`, `alt`, `plain`), `groupwrap on`, `groupwrap off`, `reverse on`, `reverse off`, `groupreverse on`, `groupreverse off`, `tanks on`, `tanks off`, `bg on`, `bg off` (off turns it off in battlegrounds), `arrow on`, `arrow off`, `outline on`, `outline off`, `outline solid` (or `glow`, `pulse`), `color ffd100` (any RRGGBB), `color reset`, `outlinecolor ffd100`, `outlinecolor reset`. Choices are saved.
 
 ## Limits
 
