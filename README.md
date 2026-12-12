@@ -14,7 +14,7 @@ In a raid the wheel scrolls through the members of one raid group: yours, until 
 
 ### Tank focus
 
-With **Tank focus** on, in a raid the wheel scrolls only between the raid members assigned Main Tank, in raid order. Scrolling between raid groups is switched off while it applies. If nobody is assigned Main Tank, the raid scrolls as usual. It does nothing in a party.
+With **Tank focus** on, in a raid the wheel scrolls only between the raid members assigned Main Tank, in raid order. Scrolling between raid groups is switched off while it applies. If nobody is assigned Main Tank, the raid scrolls as usual. It does nothing in a party. The arrow and outline then mark the tank's Main Tank frame, when the raid frames show those, instead of their frame in the raid groups.
 
 ## Options
 

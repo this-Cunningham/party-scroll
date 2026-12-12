@@ -150,6 +150,7 @@ local function readRaid()
 end
 
 local active = false
+local tankActive = false -- tank focus is on and the raid has a main tank
 
 -- A colour each for the arrow (`color`) and the outline (`outlineColor`): the saved one, else
 -- the game's gamepad cursor colour.
@@ -313,8 +314,28 @@ local function showsTarget(frame)
     return frame and frame.unit and frame:IsVisible() and UnitIsUnit(frame.unit, "target")
 end
 
+-- The raid container's own frames (CompactRaidFrame<n>): raid members when groups are not kept
+-- together ("raid"), the Main Tank and Main Assist frames ("flagged"), and the small frames for
+-- their targets ("target"), which are never marked. The wanted kind wins over any other.
+local function containerFrame(wanted)
+    local i, other = 1, nil
+    while true do
+        local frame = _G["CompactRaidFrame" .. i]
+        if not frame then return other end
+        if frame.frameType ~= "target" and showsTarget(frame) then
+            if frame.frameType == wanted then return frame end
+            other = other or frame
+        end
+        i = i + 1
+    end
+end
+
 local function targetFrame()
     if not UnitExists("target") then return end
+    if tankActive then
+        local frame = containerFrame("flagged")
+        if frame and frame.frameType == "flagged" then return frame end
+    end
     local party = CompactPartyFrame
     if party and party.memberUnitFrames then
         for _, frame in ipairs(party.memberUnitFrames) do
@@ -327,10 +348,8 @@ local function targetFrame()
             if showsTarget(frame) then return frame end
         end
     end
-    for i = 1, MAX_GROUPS * GROUP_SIZE do
-        local frame = _G["CompactRaidFrame" .. i]
-        if showsTarget(frame) then return frame end
-    end
+    local frame = containerFrame("raid")
+    if frame then return frame end
     if PartyFrame then
         for i = 1, 4 do
             local frame = PartyFrame["MemberFrame" .. i]
@@ -423,6 +442,7 @@ local function refresh()
     syncPosition()
 
     ClearOverrideBindings(button)
+    tankActive = tankFocus
     active = total > 1 or (tankFocus and total > 0)
     if active then
         local prefix = MODS[PartyScrollDB.mod]
